@@ -1,8 +1,8 @@
 ---
 entity: element-kind
 identity: project
-contract: optional
+contract: required
 root: true
+children:
+  - domain
 ---
-
-The single Project Root of the Semantic Model.

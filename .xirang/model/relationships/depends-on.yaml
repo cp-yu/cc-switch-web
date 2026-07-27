@@ -1,0 +1,85 @@
+relationships:
+  - source: cap.providers.switch
+    kind: depends-on
+    target: cap.providers.catalog
+  - source: cap.providers.universal
+    kind: depends-on
+    target: cap.providers.catalog
+  - source: cap.providers.profiles
+    kind: depends-on
+    target: cap.providers.catalog
+  - source: cap.providers.profiles
+    kind: depends-on
+    target: cap.providers.switch
+  - source: cap.providers.profiles
+    kind: depends-on
+    target: cap.assets.mcp
+  - source: cap.providers.profiles
+    kind: depends-on
+    target: cap.assets.skills
+  - source: cap.providers.profiles
+    kind: depends-on
+    target: cap.assets.prompts
+  - source: cap.providers.profiles
+    kind: depends-on
+    target: cap.proxy.control
+  - source: cap.proxy.control
+    kind: depends-on
+    target: dom.providers
+  - source: cap.proxy.resilience
+    kind: depends-on
+    target: cap.proxy.control
+  - source: cap.proxy.usage
+    kind: depends-on
+    target: dom.providers
+  - source: cap.proxy.usage
+    kind: depends-on
+    target: cap.proxy.control
+  - source: cap.runtime.commands
+    kind: depends-on
+    target: dom.providers
+  - source: cap.runtime.commands
+    kind: depends-on
+    target: dom.assets
+  - source: cap.runtime.commands
+    kind: depends-on
+    target: dom.proxy
+  - source: cap.runtime.commands
+    kind: depends-on
+    target: dom.workspace
+  - source: cap.runtime.commands
+    kind: depends-on
+    target: dom.settings
+  - source: cap.runtime.web
+    kind: depends-on
+    target: cap.runtime.shell
+  - source: cap.runtime.web
+    kind: depends-on
+    target: cap.runtime.commands
+  - source: cap.settings.backup
+    kind: depends-on
+    target: dom.providers
+  - source: cap.settings.backup
+    kind: depends-on
+    target: dom.assets
+  - source: cap.settings.sync
+    kind: depends-on
+    target: cap.settings.preferences
+  - source: cap.settings.s3-sync
+    kind: depends-on
+    target: cap.settings.preferences
+  - source: cap.settings.s3-sync
+    kind: depends-on
+    target: cap.settings.backup
+  - source: cap.settings.s3-sync
+    kind: depends-on
+    target: cap.assets.skills
+  - source: cap.workspace.sessions
+    kind: depends-on
+    target: cap.workspace.memory
+  - source: cap.workspace.openclaw
+    kind: depends-on
+    target: dom.providers
+  - source: cap.workspace.hermes
+    kind: depends-on
+    target: cap.settings.preferences

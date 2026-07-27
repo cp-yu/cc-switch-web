@@ -1,0 +1,7 @@
+relationships:
+  - source: cap.settings.s3-sync
+    kind: mutually-exclusive-with
+    target: cap.settings.sync
+  - source: cap.settings.sync
+    kind: mutually-exclusive-with
+    target: cap.settings.s3-sync
