@@ -155,6 +155,61 @@ pub(crate) fn notify_sync_result(result: &SessionSyncResult) {
     }
 }
 
+/// 单次同步内核：可选费用回填 + 受 `session_auto_sync_enabled` 控制的全会话同步。
+/// 调用方需持有 [`session_sync_mutex`]（由 [`run_periodic_session_usage_sync`] 与
+/// 各手动同步入口保证）。
+pub fn session_usage_sync_once(db: &Database, backfill: bool) -> SessionSyncResult {
+    if backfill {
+        if let Err(error) = db.backfill_missing_usage_costs() {
+            log::warn!("Usage cost startup backfill failed: {error}");
+        }
+    }
+    if !crate::settings::get_settings().session_auto_sync_enabled {
+        return SessionSyncResult::default();
+    }
+    sync_all_unlocked(db)
+}
+
+/// 后台会话用量同步任务：启动首轮（含费用回填，不受开关限制），之后每 60 秒
+/// 定期同步一次（受 `session_auto_sync_enabled` 控制）。桌面 setup 与 Web server
+/// 共用；纯 tokio API，运行在任一 tokio 兼容 runtime 上。
+pub async fn run_periodic_session_usage_sync(db: std::sync::Arc<Database>) {
+    const SESSION_SYNC_INTERVAL_SECS: u64 = 60;
+
+    async fn run_sync(db: std::sync::Arc<Database>, backfill: bool) {
+        let _guard = session_sync_mutex().lock().await;
+        let task =
+            tokio::task::spawn_blocking(move || session_usage_sync_once(&db, backfill));
+        match task.await {
+            Ok(result) if !result.errors.is_empty() => {
+                log::warn!(
+                    "Session usage sync completed with {} error(s)",
+                    result.errors.len()
+                );
+            }
+            Ok(_) => {}
+            Err(error) => log::warn!("Session usage blocking task failed: {error}"),
+        }
+    }
+
+    // 首次同步（含费用回填）
+    run_sync(db.clone(), true).await;
+
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(
+        SESSION_SYNC_INTERVAL_SECS,
+    ));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    interval.tick().await; // skip immediate first tick
+    loop {
+        interval.tick().await;
+        // 手动扫描模式下跳过定时扫描
+        if !crate::settings::get_settings().session_auto_sync_enabled {
+            continue;
+        }
+        run_sync(db.clone(), false).await;
+    }
+}
+
 /// 数据来源分布
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -941,6 +996,33 @@ pub fn get_data_source_breakdown(db: &Database) -> Result<Vec<DataSourceSummary>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[serial_test::serial]
+    fn session_usage_sync_once_respects_auto_sync_setting() {
+        // 隔离真实用户目录，避免 update_settings 写入真实 settings.json
+        let temp = tempfile::tempdir().expect("create isolated test home");
+        let previous_test_home = std::env::var_os("CC_SWITCH_TEST_HOME");
+        std::env::set_var("CC_SWITCH_TEST_HOME", temp.path());
+
+        let db = Database::memory().expect("test db");
+
+        // 关闭自动同步时，定时同步内核不扫文件、不导入（与桌面后台循环语义一致）
+        let previous = crate::settings::get_settings();
+        let mut next = previous.clone();
+        next.session_auto_sync_enabled = false;
+        crate::settings::update_settings(next).expect("disable auto sync");
+
+        let result = session_usage_sync_once(&db, false);
+        assert_eq!(result.imported, 0);
+        assert_eq!(result.files_scanned, 0);
+
+        let _ = crate::settings::update_settings(previous);
+        match previous_test_home {
+            Some(value) => std::env::set_var("CC_SWITCH_TEST_HOME", value),
+            None => std::env::remove_var("CC_SWITCH_TEST_HOME"),
+        }
+    }
 
     #[test]
     fn sync_result_notification_is_coalesced_to_one_call() {

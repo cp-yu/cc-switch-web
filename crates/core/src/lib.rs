@@ -45,6 +45,7 @@ pub use cc_switch::{
     SubscriptionQuota, UniversalProvider, UsageResult, UsageScript, UsageSummary,
     UsageSummaryByApp, WebDavSyncSettings, WslShellPreferenceInput, WEB_COMPAT_TAURI_COMMANDS,
 };
+pub use cc_switch::run_periodic_session_usage_sync;
 
 const AUTH_PROVIDER_GITHUB_COPILOT: &str = "github_copilot";
 const AUTH_PROVIDER_CODEX_OAUTH: &str = "codex_oauth";
@@ -1249,7 +1250,9 @@ pub fn get_request_detail(
         .map_err(|e| e.to_string())
 }
 
-pub fn sync_session_usage(ctx: &CoreContext) -> Result<SessionSyncResult, String> {
+pub async fn sync_session_usage(ctx: &CoreContext) -> Result<SessionSyncResult, String> {
+    // 与桌面手动同步入口一致：持有互斥锁，避免与后台定期同步并发执行
+    let _guard = cc_switch::session_sync_mutex().lock().await;
     let result = cc_switch::sync_all_session_usage(ctx.app_state().db.as_ref())
         .map_err(|e| e.to_string())?;
 

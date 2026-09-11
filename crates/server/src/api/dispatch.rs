@@ -1143,7 +1143,9 @@ pub async fn dispatch_command(
         }
 
         "sync_session_usage" => {
-            let result = cc_switch_core::sync_session_usage(core).map_err(RpcError::app_error)?;
+            let result = cc_switch_core::sync_session_usage(core)
+                .await
+                .map_err(RpcError::app_error)?;
             serde_json::to_value(result).map_err(|e| RpcError::internal_error(e.to_string()))
         }
 

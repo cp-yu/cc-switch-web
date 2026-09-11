@@ -121,10 +121,13 @@ fn is_loopback_host(host: &str) -> bool {
 #[tokio::main]
 async fn main() {
     // Initialize tracing
+    // cc_switch / cc_switch_core 走 log 门面，EnvFilter 需显式放行其 target，
+    // 否则核心日志（会话同步 [SESSION-SYNC]、导入告警等）在 server 侧不可见
     tracing_subscriber::registry()
         .with(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "cc_switch_server=info,tower_http=info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                "cc_switch_server=info,cc_switch=info,cc_switch_core=info,tower_http=info".into()
+            }),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
@@ -157,6 +160,12 @@ async fn main() {
     // Create server state
     let auth_token = std::env::var("CC_SWITCH_AUTH_TOKEN").ok();
     let state = ServerState::new(auth_token, event_bus, session_store, auth_config);
+
+    // Session log usage sync: 与桌面版共用的后台定期同步
+    // （启动首轮含费用回填，之后每 60 秒同步，受 session_auto_sync_enabled 控制）
+    tokio::spawn(cc_switch_core::run_periodic_session_usage_sync(
+        state.core.app_state().db.clone(),
+    ));
 
     // CORS configuration
     let cors = CorsLayer::new()
