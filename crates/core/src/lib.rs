@@ -18,8 +18,9 @@ pub use cc_switch::HeadlessStatusCallback as S3AutoSyncStatusCallback;
 pub use cc_switch::S3SyncSettings;
 use cc_switch::{
     default_sql_export_file_name, export_database_sql, export_database_to_file, AppError,
-    AppSettings, AppState, AppType, Database, EndpointLatency, McpServer, ProfilePayload,
-    ProfileScope, ProfileService, Provider, ProviderService, SkillService, SpeedtestService,
+    AppSettings, AppState, AppType, Database, EndpointLatency, McpServer, OpenCodeModelRef,
+    ProfilePayload, ProfileScope, ProfileService, Provider, ProviderService, SkillService,
+    SpeedtestService,
 };
 use chrono::Utc;
 use indexmap::IndexMap;
@@ -33,13 +34,15 @@ pub use cc_switch::{
     DataSourceSummary, DeleteSessionOutcome, DeleteSessionRequest, DiscoverableSkill, FetchedModel,
     GitHubAccount, GitHubDeviceCodeResponse, HealthStatus, HermesMemoryLimits, HermesModelConfig,
     HermesWriteOutcome, ImportSkillSelection, LogConfig, LogFilters, McpServer as CoreMcpServer,
-    MemoryKind, ModelPricingInfo as CoreModelPricingInfo, ModelStats, OmoLocalFileData,
-    OpenClawAgentsDefaults, OpenClawDefaultModel, OpenClawEnvConfig, OpenClawModelCatalogEntry,
-    OpenClawToolsConfig, OptimizerConfig, PaginatedLogs, Provider as CoreProvider,
-    ProviderLimitStatus, ProviderStats, RectifierConfig, RequestLogDetail, SessionSyncResult,
-    SkillBackupEntry, SkillMigrationResult, SkillRepo, SkillStorageLocation, SkillUpdateInfo,
-    SkillsMigrationPayload, SkillsShSearchResult, StreamCheckConfig, StreamCheckResult,
-    StreamCheckService, SubscriptionQuota, UniversalProvider, UsageResult, UsageSummary,
+    MemoryKind, ModelPricingInfo as CoreModelPricingInfo, ModelsDevSyncConfig, ModelsDevSyncState,
+    ModelStats, OmoLocalFileData, OpenClawAgentsDefaults, OpenClawDefaultModel,
+    OpenClawEnvConfig, OpenClawModelCatalogEntry, OpenClawToolsConfig, OptimizerConfig,
+    PaginatedLogs, PiCurrentState, PiPromptFileKind, PiPromptFileSnapshot, PiPromptTemplate,
+    PiSessionDiscovery, Provider as CoreProvider, ProviderLimitStatus, ProviderStats,
+    RectifierConfig, RequestLogDetail, SessionSyncResult, SkillBackupEntry, SkillMigrationResult,
+    SkillRepo, SkillStorageLocation, SkillUpdateInfo, SkillsMigrationPayload,
+    SkillsShSearchResult, StreamCheckConfig, StreamCheckResult, StreamCheckService,
+    SubscriptionQuota, UniversalProvider, UsageResult, UsageScript, UsageSummary,
     UsageSummaryByApp, WebDavSyncSettings, WslShellPreferenceInput, WEB_COMPAT_TAURI_COMMANDS,
 };
 
@@ -360,7 +363,7 @@ pub async fn fetch_models_for_config(
     is_full_url: bool,
     models_url: Option<&str>,
 ) -> Result<Vec<FetchedModel>, String> {
-    cc_switch::fetch_models(base_url, api_key, is_full_url, models_url, None).await
+    cc_switch::fetch_models(base_url, api_key, is_full_url, models_url, None, None, None).await
 }
 
 pub async fn get_subscription_quota(tool: &str) -> Result<SubscriptionQuota, String> {
@@ -594,7 +597,7 @@ pub async fn auth_start_login(
         AUTH_PROVIDER_CODEX_OAUTH => {
             let auth_manager = ctx.codex_oauth_manager.read().await;
             let response = auth_manager
-                .start_device_flow()
+                .start_device_flow(None)
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(map_device_code_response(auth_provider, response))
@@ -629,7 +632,13 @@ pub async fn auth_poll_for_account(
         }
         AUTH_PROVIDER_CODEX_OAUTH => {
             let auth_manager = ctx.codex_oauth_manager.write().await;
-            match auth_manager.poll_for_token(device_code).await {
+            let proxy_service = ctx.app_state().proxy_service.clone();
+            match auth_manager
+                .poll_for_token(device_code, || async {
+                    proxy_service.lock_switch_for_app(AppType::Codex.as_str()).await
+                })
+                .await
+            {
                 Ok(account) => {
                     let default_account_id = auth_manager.get_status().await.default_account_id;
                     Ok(account.map(|account| {
@@ -1299,6 +1308,116 @@ pub fn delete_model_pricing(ctx: &CoreContext, model_id: String) -> Result<(), S
     cc_switch::remove_model_pricing(&ctx.app_state().db, model_id).map_err(|e| e.to_string())
 }
 
+pub fn update_model_pricing_batch(
+    ctx: &CoreContext,
+    entries: Vec<CoreModelPricingInfo>,
+) -> Result<usize, String> {
+    cc_switch::update_model_pricing_batch(&ctx.app_state().db, entries).map_err(|e| e.to_string())
+}
+
+pub fn get_models_dev_sync_config(ctx: &CoreContext) -> Result<ModelsDevSyncState, String> {
+    cc_switch::get_models_dev_sync_state(&ctx.app_state().db).map_err(|e| e.to_string())
+}
+
+pub fn save_models_dev_sync_config(
+    ctx: &CoreContext,
+    config: ModelsDevSyncConfig,
+) -> Result<(), String> {
+    cc_switch::save_models_dev_sync_config(&ctx.app_state().db, config).map_err(|e| e.to_string())
+}
+
+pub fn record_models_dev_sync_result(
+    ctx: &CoreContext,
+    synced_at: Option<i64>,
+    error: Option<String>,
+) -> Result<(), String> {
+    cc_switch::record_models_dev_sync_result(&ctx.app_state().db, synced_at, error)
+        .map_err(|e| e.to_string())
+}
+
+pub async fn rebuild_codex_usage(ctx: &CoreContext) -> Result<SessionSyncResult, String> {
+    cc_switch::rebuild_codex_usage_db(ctx.app_state().db.clone())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub fn get_pi_current_state(ctx: &CoreContext) -> Result<PiCurrentState, String> {
+    cc_switch::PiStateService::current(ctx.app_state()).map_err(|e| e.to_string())
+}
+
+pub fn update_pi_provider_usage_script(
+    ctx: &CoreContext,
+    id: &str,
+    usage_script: UsageScript,
+) -> Result<bool, String> {
+    cc_switch::ProviderService::update_pi_usage_script(ctx.app_state(), id, usage_script)
+        .map_err(|e| e.to_string())
+}
+
+pub fn get_pi_session_discovery() -> PiSessionDiscovery {
+    cc_switch::get_pi_session_discovery()
+}
+
+pub fn ensure_grokbuild_official_provider(ctx: &CoreContext) -> Result<bool, String> {
+    cc_switch::ensure_grokbuild_official_provider(ctx.app_state())
+}
+
+pub async fn get_opencode_models() -> Result<Vec<OpenCodeModelRef>, String> {
+    cc_switch::get_opencode_models().await
+}
+
+pub async fn get_xai_oauth_quota(
+    account_id: Option<String>,
+) -> Result<SubscriptionQuota, String> {
+    let manager = cc_switch::XaiOAuthManager::new(cc_switch::get_app_config_dir());
+    cc_switch::query_xai_oauth_quota(&manager, account_id).await
+}
+
+pub async fn get_xai_oauth_models(
+    account_id: Option<String>,
+) -> Result<Vec<FetchedModel>, String> {
+    let manager = cc_switch::XaiOAuthManager::new(cc_switch::get_app_config_dir());
+    cc_switch::fetch_xai_oauth_models(&manager, account_id).await
+}
+
+pub fn get_pi_prompt_file(kind: PiPromptFileKind) -> Result<PiPromptFileSnapshot, String> {
+    cc_switch::PiPromptFileService::read(kind).map_err(|e| e.to_string())
+}
+
+pub fn replace_pi_prompt_file(
+    kind: PiPromptFileKind,
+    expected_revision: &str,
+    content: &str,
+) -> Result<PiPromptFileSnapshot, String> {
+    cc_switch::PiPromptFileService::replace(kind, expected_revision, content)
+        .map_err(|e| e.to_string())
+}
+
+pub fn delete_pi_prompt_file(
+    kind: PiPromptFileKind,
+    expected_revision: &str,
+) -> Result<bool, String> {
+    cc_switch::PiPromptFileService::delete(kind, expected_revision).map_err(|e| e.to_string())
+}
+
+pub fn list_pi_prompt_templates() -> Result<Vec<PiPromptTemplate>, String> {
+    cc_switch::PiPromptTemplateService::list().map_err(|e| e.to_string())
+}
+
+pub fn delete_pi_prompt_template(slug: &str, expected_revision: &str) -> Result<bool, String> {
+    cc_switch::PiPromptTemplateService::delete(slug, expected_revision).map_err(|e| e.to_string())
+}
+
+pub fn upsert_pi_prompt_template(
+    slug: &str,
+    original_slug: Option<&str>,
+    expected_revision: &str,
+    content: &str,
+) -> Result<PiPromptTemplate, String> {
+    cc_switch::PiPromptTemplateService::upsert(slug, original_slug, expected_revision, content)
+        .map_err(|e| e.to_string())
+}
+
 pub fn check_provider_limits(
     ctx: &CoreContext,
     provider_id: &str,
@@ -1715,6 +1834,23 @@ pub fn get_config_status(app: &str) -> Result<ConfigStatus, String> {
                 path: cc_switch::get_openclaw_dir().to_string_lossy().to_string(),
             }
         }
+        AppType::GrokBuild => {
+            let config_path = cc_switch::get_grok_config_path();
+            ConfigStatus {
+                exists: config_path.exists(),
+                path: cc_switch::get_grok_config_dir().to_string_lossy().to_string(),
+            }
+        }
+        AppType::Pi => {
+            let config_path = cc_switch::get_pi_models_path().map_err(|e| e.to_string())?;
+            ConfigStatus {
+                exists: config_path.exists(),
+                path: cc_switch::get_pi_agent_dir()
+                    .map_err(|e| e.to_string())?
+                    .to_string_lossy()
+                    .to_string(),
+            }
+        }
         AppType::ClaudeDesktop | AppType::Hermes => ConfigStatus {
             exists: false,
             path: String::new(),
@@ -1756,6 +1892,8 @@ pub fn get_config_dir(app: &str) -> Result<String, String> {
         AppType::Gemini => cc_switch::get_gemini_dir(),
         AppType::OpenCode => cc_switch::get_opencode_dir(),
         AppType::OpenClaw => cc_switch::get_openclaw_dir(),
+        AppType::GrokBuild => cc_switch::get_grok_config_dir(),
+        AppType::Pi => cc_switch::get_pi_agent_dir().map_err(|e| e.to_string())?,
         AppType::ClaudeDesktop | AppType::Hermes => {
             return Err(format!("配置目录不适用于 {app}"));
         }

@@ -31,7 +31,7 @@ pub(crate) struct PiNativeDefaults {
     pub session_dir: Option<String>,
 }
 
-pub(crate) fn get_pi_agent_dir() -> Result<PathBuf, AppError> {
+pub fn get_pi_agent_dir() -> Result<PathBuf, AppError> {
     #[cfg(test)]
     if let Some(path) = TEST_AGENT_DIR
         .lock()
@@ -72,7 +72,7 @@ fn resolve_pi_agent_dir(
     Ok(path)
 }
 
-pub(crate) fn get_pi_models_path() -> Result<PathBuf, AppError> {
+pub fn get_pi_models_path() -> Result<PathBuf, AppError> {
     Ok(get_pi_agent_dir()?.join("models.json"))
 }
 

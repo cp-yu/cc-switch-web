@@ -9,15 +9,15 @@ const PI_APP: &str = "pi";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PiCurrentState {
+pub struct PiCurrentState {
     pub enabled_provider_ids: Vec<String>,
     pub default_provider_id: Option<String>,
 }
 
-pub(crate) struct PiStateService;
+pub struct PiStateService;
 
 impl PiStateService {
-    pub(crate) fn current(state: &AppState) -> Result<PiCurrentState, AppError> {
+    pub fn current(state: &AppState) -> Result<PiCurrentState, AppError> {
         let _guard = futures::executor::block_on(state.proxy_service.lock_switch_for_app(PI_APP));
         let native = read_pi_native_providers()?;
         let enabled_provider_ids = native.keys().cloned().collect::<Vec<_>>();

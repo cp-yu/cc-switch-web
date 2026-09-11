@@ -77,7 +77,25 @@ rpc_business_methods!(
     "get_usage_data_sources",
     "get_model_pricing",
     "update_model_pricing",
+    "update_model_pricing_batch",
     "delete_model_pricing",
+    "get_models_dev_sync_config",
+    "save_models_dev_sync_config",
+    "record_models_dev_sync_result",
+    "rebuild_codex_usage",
+    "get_pi_current_state",
+    "update_pi_provider_usage_script",
+    "get_pi_session_discovery",
+    "get_pi_prompt_file",
+    "replace_pi_prompt_file",
+    "delete_pi_prompt_file",
+    "list_pi_prompt_templates",
+    "upsert_pi_prompt_template",
+    "delete_pi_prompt_template",
+    "ensure_grokbuild_official_provider",
+    "get_opencode_models",
+    "get_xai_oauth_quota",
+    "get_xai_oauth_models",
     "check_provider_limits",
     "start_proxy_server",
     "stop_proxy_server",
@@ -1171,6 +1189,230 @@ pub async fn dispatch_command(
                 .map_err(RpcError::app_error)?;
 
             Ok(Value::Null)
+        }
+
+        "update_model_pricing_batch" => {
+            let entries: Vec<cc_switch_core::CoreModelPricingInfo> = params
+                .get("entries")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .ok_or_else(|| {
+                    RpcError::invalid_params("missing or invalid 'entries' parameter".to_string())
+                })?;
+
+            let result = cc_switch_core::update_model_pricing_batch(core, entries)
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(result).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "get_models_dev_sync_config" => {
+            let state = cc_switch_core::get_models_dev_sync_config(core)
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(state).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "save_models_dev_sync_config" => {
+            let config: cc_switch_core::ModelsDevSyncConfig = params
+                .get("config")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .ok_or_else(|| {
+                    RpcError::invalid_params("missing or invalid 'config' parameter".to_string())
+                })?;
+
+            cc_switch_core::save_models_dev_sync_config(core, config)
+                .map_err(RpcError::app_error)?;
+
+            Ok(Value::Null)
+        }
+
+        "record_models_dev_sync_result" => {
+            let synced_at = params
+                .get("syncedAt")
+                .or_else(|| params.get("synced_at"))
+                .and_then(|v| v.as_i64());
+            let error = params
+                .get("error")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+
+            cc_switch_core::record_models_dev_sync_result(core, synced_at, error)
+                .map_err(RpcError::app_error)?;
+
+            Ok(Value::Null)
+        }
+
+        "rebuild_codex_usage" => {
+            let result = cc_switch_core::rebuild_codex_usage(core)
+                .await
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(result).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "get_pi_current_state" => {
+            let state =
+                cc_switch_core::get_pi_current_state(core).map_err(RpcError::app_error)?;
+
+            serde_json::to_value(state).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "update_pi_provider_usage_script" => {
+            let id = get_str_param(params, &["id"])?;
+            let usage_script: cc_switch_core::UsageScript = params
+                .get("usageScript")
+                .or_else(|| params.get("usage_script"))
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .ok_or_else(|| {
+                    RpcError::invalid_params(
+                        "missing or invalid 'usageScript' parameter".to_string(),
+                    )
+                })?;
+
+            let changed = cc_switch_core::update_pi_provider_usage_script(core, id, usage_script)
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(changed).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "get_pi_session_discovery" => {
+            let discovery = cc_switch_core::get_pi_session_discovery();
+
+            serde_json::to_value(discovery).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "get_pi_prompt_file" => {
+            let kind: cc_switch_core::PiPromptFileKind = params
+                .get("kind")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .ok_or_else(|| {
+                    RpcError::invalid_params("missing or invalid 'kind' parameter".to_string())
+                })?;
+
+            let snapshot = cc_switch_core::get_pi_prompt_file(kind)
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(snapshot).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "replace_pi_prompt_file" => {
+            let kind: cc_switch_core::PiPromptFileKind = params
+                .get("kind")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .ok_or_else(|| {
+                    RpcError::invalid_params("missing or invalid 'kind' parameter".to_string())
+                })?;
+            let expected_revision =
+                get_str_param(params, &["expectedRevision", "expected_revision"])?;
+            let content = get_str_param(params, &["content"])?;
+
+            let snapshot = cc_switch_core::replace_pi_prompt_file(
+                kind,
+                expected_revision,
+                content,
+            )
+            .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(snapshot).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "delete_pi_prompt_file" => {
+            let kind: cc_switch_core::PiPromptFileKind = params
+                .get("kind")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .ok_or_else(|| {
+                    RpcError::invalid_params("missing or invalid 'kind' parameter".to_string())
+                })?;
+            let expected_revision =
+                get_str_param(params, &["expectedRevision", "expected_revision"])?;
+
+            let deleted = cc_switch_core::delete_pi_prompt_file(kind, expected_revision)
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(deleted).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "list_pi_prompt_templates" => {
+            let templates = cc_switch_core::list_pi_prompt_templates()
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(templates).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "upsert_pi_prompt_template" => {
+            let slug = get_str_param(params, &["slug"])?;
+            let original_slug = params
+                .get("originalSlug")
+                .or_else(|| params.get("original_slug"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let expected_revision =
+                get_str_param(params, &["expectedRevision", "expected_revision"])?;
+            let content = get_str_param(params, &["content"])?;
+
+            let template = cc_switch_core::upsert_pi_prompt_template(
+                slug,
+                original_slug.as_deref(),
+                expected_revision,
+                content,
+            )
+            .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(template).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "delete_pi_prompt_template" => {
+            let slug = get_str_param(params, &["slug"])?;
+            let expected_revision =
+                get_str_param(params, &["expectedRevision", "expected_revision"])?;
+
+            let deleted = cc_switch_core::delete_pi_prompt_template(slug, expected_revision)
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(deleted).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "ensure_grokbuild_official_provider" => {
+            let created = cc_switch_core::ensure_grokbuild_official_provider(core)
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(created).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "get_opencode_models" => {
+            let models = cc_switch_core::get_opencode_models()
+                .await
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(models).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "get_xai_oauth_quota" => {
+            let account_id = params
+                .get("accountId")
+                .or_else(|| params.get("account_id"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+
+            let quota = cc_switch_core::get_xai_oauth_quota(account_id)
+                .await
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(quota).map_err(|e| RpcError::internal_error(e.to_string()))
+        }
+
+        "get_xai_oauth_models" => {
+            let account_id = params
+                .get("accountId")
+                .or_else(|| params.get("account_id"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+
+            let models = cc_switch_core::get_xai_oauth_models(account_id)
+                .await
+                .map_err(RpcError::app_error)?;
+
+            serde_json::to_value(models).map_err(|e| RpcError::internal_error(e.to_string()))
         }
 
         "check_provider_limits" => {

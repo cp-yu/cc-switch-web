@@ -4,6 +4,7 @@ use crate::database::Database;
 use crate::error::AppError;
 use crate::services::model_pricing::{ModelPricingInfo, ModelsDevSyncConfig, ModelsDevSyncState};
 use crate::services::usage_stats::*;
+use std::sync::Arc;
 #[cfg(feature = "desktop")]
 use crate::store::AppState;
 #[cfg(feature = "desktop")]
@@ -238,14 +239,23 @@ pub fn update_model_pricing(
 }
 
 /// 批量更新模型定价（models.dev 自动同步仅触发一次历史成本回填）
+pub fn update_model_pricing_batch_db(
+    db: &Database,
+    entries: Vec<ModelPricingInfo>,
+) -> Result<usize, AppError> {
+    crate::services::model_pricing::update_model_pricing_batch(db, entries)
+}
+
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub fn update_model_pricing_batch(
     state: State<'_, AppState>,
     entries: Vec<ModelPricingInfo>,
 ) -> Result<usize, AppError> {
-    crate::services::model_pricing::update_model_pricing_batch(&state.db, entries)
+    update_model_pricing_batch_db(&state.db, entries)
 }
 
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub fn get_models_dev_sync_config(
     state: State<'_, AppState>,
@@ -253,6 +263,7 @@ pub fn get_models_dev_sync_config(
     crate::services::model_pricing::get_models_dev_sync_state(&state.db)
 }
 
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub fn save_models_dev_sync_config(
     state: State<'_, AppState>,
@@ -261,6 +272,7 @@ pub fn save_models_dev_sync_config(
     crate::services::model_pricing::save_models_dev_sync_config(&state.db, config)
 }
 
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub fn record_models_dev_sync_result(
     state: State<'_, AppState>,
@@ -314,17 +326,13 @@ fn finish_codex_rebuild(
     result
 }
 
-/// 备份数据库后，仅重建 Codex session 用量。锁覆盖 backup → reset → import
-/// 整个序列，避免后台同步在清理和重导之间插入数据。
-#[tauri::command]
-pub async fn rebuild_codex_usage(
-    state: State<'_, AppState>,
+pub async fn rebuild_codex_usage_db(
+    db: Arc<Database>,
 ) -> Result<crate::services::session_usage::SessionSyncResult, AppError> {
-    let db = state.db.clone();
     let _guard = crate::services::session_usage::session_sync_mutex()
         .lock()
         .await;
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         db.backup_database_file()?;
         db.reset_codex_usage()?;
         let result = crate::services::session_usage_codex::sync_codex_usage(&db);
@@ -332,6 +340,16 @@ pub async fn rebuild_codex_usage(
     })
     .await
     .map_err(|error| AppError::Message(format!("Codex 用量重建任务失败: {error}")))?
+}
+
+/// 备份数据库后，仅重建 Codex session 用量。锁覆盖 backup → reset → import
+/// 整个序列，避免后台同步在清理和重导之间插入数据。
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn rebuild_codex_usage(
+    state: State<'_, AppState>,
+) -> Result<crate::services::session_usage::SessionSyncResult, AppError> {
+    rebuild_codex_usage_db(state.db.clone()).await
 }
 
 /// 获取数据来源分布

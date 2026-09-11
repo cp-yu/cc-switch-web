@@ -19,7 +19,7 @@ const OPENCODE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 ///
 /// 复用工具更新页的 CLI 定位逻辑执行 `opencode models`，因此会包含 OpenCode
 /// 已加载的 OAuth 模型与 Zen 免费模型，而不是只读取 opencode.json。
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn get_opencode_models() -> Result<Vec<OpenCodeModelRef>, String> {
     tokio::task::spawn_blocking(|| {
         // Align runtime discovery with the OpenCode config directory that

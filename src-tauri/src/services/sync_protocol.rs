@@ -43,12 +43,12 @@ pub(crate) const MAX_SYNC_ARTIFACT_BYTES: u64 = 512 * 1024 * 1024;
 /// WebDAV and S3 used to own separate mutexes, which allowed two transports to
 /// restore the database and Skills SSOT concurrently. Keep the lock in this
 /// transport-agnostic layer so future transports automatically share it too.
-pub(crate) fn sync_mutex() -> &'static tokio::sync::Mutex<()> {
+pub fn sync_mutex() -> &'static tokio::sync::Mutex<()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
-pub(crate) async fn run_with_sync_lock<T, Fut>(operation: Fut) -> Result<T, AppError>
+pub async fn run_with_sync_lock<T, Fut>(operation: Fut) -> Result<T, AppError>
 where
     Fut: Future<Output = Result<T, AppError>>,
 {

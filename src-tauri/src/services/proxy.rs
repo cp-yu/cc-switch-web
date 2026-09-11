@@ -923,7 +923,7 @@ impl ProxyService {
         });
     }
 
-    pub(crate) async fn lock_switch_for_app(
+    pub async fn lock_switch_for_app(
         &self,
         app_type: &str,
     ) -> tokio::sync::OwnedMutexGuard<()> {

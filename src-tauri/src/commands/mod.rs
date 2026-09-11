@@ -26,6 +26,7 @@ mod misc;
 mod model_fetch;
 mod omo;
 mod openclaw;
+#[cfg(feature = "desktop")]
 mod pi;
 mod plugin;
 #[cfg(feature = "desktop")]
@@ -46,7 +47,7 @@ pub mod skill;
 #[cfg(feature = "desktop")]
 mod stream_check;
 mod subscription;
-mod sync_support;
+pub(crate) mod sync_support;
 mod usage;
 #[cfg(feature = "desktop")]
 mod webdav_sync;
@@ -81,6 +82,7 @@ pub use misc::*;
 pub use model_fetch::*;
 pub use omo::*;
 pub use openclaw::*;
+#[cfg(feature = "desktop")]
 pub(crate) use pi::*;
 pub use plugin::*;
 #[cfg(feature = "desktop")]

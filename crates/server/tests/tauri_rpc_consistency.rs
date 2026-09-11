@@ -49,8 +49,12 @@ fn dispatch_match_methods() -> BTreeSet<String> {
     methods
 }
 
-const FRONTEND_DESKTOP_ONLY_METHODS: &[&str] =
-    &["check_app_update_available", "install_update_and_restart"];
+const FRONTEND_DESKTOP_ONLY_METHODS: &[&str] = &[
+    "check_app_update_available",
+    "install_update_and_restart",
+    // 桌面认证流程：auth_cancel_login 依赖桌面窗口弹出 OAuth，Web 端无对应实现
+    "auth_cancel_login",
+];
 
 fn collect_source_files(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
     let entries =

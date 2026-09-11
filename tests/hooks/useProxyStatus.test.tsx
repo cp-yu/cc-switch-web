@@ -128,7 +128,7 @@ describe("useProxyStatus", () => {
       await result.current.stopProxyServer();
     });
 
-    expect(invokeMock).toHaveBeenCalledWith("start_proxy_server");
-    expect(invokeMock).toHaveBeenCalledWith("stop_proxy_server");
+    expect(invokeMock.mock.calls.map((c) => c[0])).toContain("start_proxy_server");
+    expect(invokeMock.mock.calls.map((c) => c[0])).toContain("stop_proxy_server");
   });
 });

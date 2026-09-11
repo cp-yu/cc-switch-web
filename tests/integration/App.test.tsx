@@ -119,6 +119,10 @@ vi.mock("@/components/providers/EditProviderDialog", () => ({
     ) : null,
 }));
 
+vi.mock("@/components/FirstRunNoticeDialog", () => ({
+  FirstRunNoticeDialog: () => null,
+}));
+
 vi.mock("@/components/UsageScriptModal", () => ({
   default: ({ isOpen, provider, onSave, onClose }: any) =>
     isOpen ? (

@@ -868,7 +868,7 @@ fn get_codex_managed_oauth_live_auth_value(
     account_id: String,
 ) -> Result<Value, AppError> {
     std::thread::spawn(move || {
-        tauri::async_runtime::block_on(async move {
+        futures::executor::block_on(async move {
             let bundle = manager
                 .get_valid_token_bundle_for_account(&account_id)
                 .await
@@ -909,7 +909,7 @@ pub(crate) fn prepare_codex_managed_oauth_live_auth_switch_away(
     account_id: String,
 ) -> Result<Option<String>, AppError> {
     std::thread::spawn(move || {
-        tauri::async_runtime::block_on(async move {
+        futures::executor::block_on(async move {
             manager
                 .prepare_live_auth_for_account_switch_away(&account_id)
                 .await
@@ -2919,7 +2919,7 @@ base_url = "https://a.example/v1"
         let temp = tempfile::tempdir().expect("tempdir");
         let manager = Arc::new(CodexOAuthManager::new(temp.path().to_path_buf()));
         let id_token = crate::codex_config::test_codex_id_token("managed-user");
-        tauri::async_runtime::block_on(async {
+        futures::executor::block_on(async {
             manager
                 .add_test_account_with_workspace_and_access_token(
                     "local-managed",
@@ -2996,7 +2996,7 @@ base_url = "https://a.example/v1"
     fn codex_follow_login_without_binding_keeps_stored_auth() {
         let temp = tempfile::tempdir().expect("tempdir");
         let manager = Arc::new(CodexOAuthManager::new(temp.path().to_path_buf()));
-        tauri::async_runtime::block_on(async {
+        futures::executor::block_on(async {
             manager
                 .add_test_account_with_access_token("acct-managed", "managed-token", None)
                 .await

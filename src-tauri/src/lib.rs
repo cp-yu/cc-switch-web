@@ -32,6 +32,7 @@ mod prompt;
 mod prompt_files;
 mod provider;
 mod proxy;
+mod runtime;
 mod services;
 mod session_manager;
 mod settings;
@@ -56,7 +57,7 @@ pub use codex_config::{
 };
 #[cfg(feature = "desktop")]
 pub use commands::open_provider_terminal;
-pub use commands::ModelPricingInfo;
+pub use services::model_pricing::ModelPricingInfo;
 #[allow(ambiguous_glob_reexports)]
 pub use commands::*;
 pub use config::{
@@ -73,7 +74,8 @@ pub use deeplink::{
 };
 pub use error::AppError;
 pub use hermes_config::{HermesMemoryLimits, HermesModelConfig, HermesWriteOutcome, MemoryKind};
-pub use grok_config::get_grok_config_path;
+pub use grok_config::{get_grok_config_dir, get_grok_config_path};
+pub use pi_config::{get_pi_agent_dir, get_pi_models_path};
 pub use import_export_support::*;
 pub use init_status::SkillsMigrationPayload;
 pub use mcp::{
@@ -86,7 +88,7 @@ pub use mcp::{
 pub use prompt::Prompt;
 pub use provider::{
     ClaudeDesktopMode, ClaudeDesktopModelRoute, Provider, ProviderMeta, UniversalProvider,
-    UsageData, UsageResult,
+    UsageData, UsageResult, UsageScript,
 };
 pub use proxy::http_client::{
     apply_proxy as apply_global_proxy, get_current_proxy_url as get_current_global_proxy_url,
@@ -119,9 +121,9 @@ pub use services::s3_auto_sync::{
 };
 pub use services::s3_sync::{
     check_connection as s3_check_connection, download as s3_download,
-    fetch_remote_info as s3_fetch_remote_info, run_with_sync_lock as s3_run_with_sync_lock,
-    upload as s3_upload,
+    fetch_remote_info as s3_fetch_remote_info, upload as s3_upload,
 };
+pub use services::sync_protocol::run_with_sync_lock as s3_run_with_sync_lock;
 pub use services::session_usage::{DataSourceSummary, SessionSyncResult};
 pub use services::skill::{DiscoverableSkill, Skill, SkillRepo};
 pub use services::skill::{
@@ -141,9 +143,10 @@ pub use services::usage_stats::{
 };
 pub use services::webdav_sync::{
     check_connection as webdav_check_connection, download as webdav_download,
-    fetch_remote_info as webdav_fetch_remote_info, run_with_sync_lock as webdav_run_with_sync_lock,
-    sync_mutex as webdav_sync_mutex, upload as webdav_upload,
+    fetch_remote_info as webdav_fetch_remote_info, upload as webdav_upload,
 };
+pub use services::sync_protocol::run_with_sync_lock as webdav_run_with_sync_lock;
+pub use services::sync_protocol::sync_mutex as webdav_sync_mutex;
 pub use services::{
     profile::{ProfilePayload, ProfileScope, ProfileService},
     provider::reapply_current_codex_official_live,
@@ -151,9 +154,22 @@ pub use services::{
     ConfigService, EndpointLatency, McpService, PromptService, ProviderService, ProxyService,
     SkillService, SpeedtestService,
 };
+pub use services::model_pricing::{
+    get_models_dev_sync_state, record_models_dev_sync_result, save_models_dev_sync_config,
+    update_model_pricing_batch, ModelsDevSyncConfig, ModelsDevSyncState,
+};
+pub use services::pi_prompt_files::{
+    PiPromptFileKind, PiPromptFileService, PiPromptFileSnapshot, PiPromptTemplate,
+    PiPromptTemplateService,
+};
+pub use services::pi_state::{PiCurrentState, PiStateService};
+pub use services::xai_oauth::{fetch_xai_oauth_models, query_xai_oauth_quota};
+pub use proxy::providers::xai_oauth_auth::XaiOAuthManager;
+pub use commands::OpenCodeModelRef;
 pub use session_manager::{
     DeleteSessionOutcome, DeleteSessionRequest, SessionMessage, SessionMeta,
 };
+pub use session_manager::providers::pi::PiSessionDiscovery;
 pub use settings::{
     get_effective_current_provider, get_s3_sync_settings, get_settings, get_settings_for_frontend,
     get_webdav_sync_settings, reload_settings, set_s3_sync_settings, set_webdav_sync_settings,
@@ -271,33 +287,36 @@ pub fn launch_terminal_command(command_line: &str, label: &str) -> Result<(), St
 }
 
 pub fn sync_all_session_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
-    let mut result = services::session_usage::sync_claude_session_logs(db)?;
-
-    match services::session_usage_codex::sync_codex_usage(db) {
-        Ok(codex_result) => {
-            result.imported += codex_result.imported;
-            result.skipped += codex_result.skipped;
-            result.files_scanned += codex_result.files_scanned;
-            result.errors.extend(codex_result.errors);
-        }
-        Err(e) => result.errors.push(format!("Codex 同步失败: {e}")),
-    }
-
-    match services::session_usage_gemini::sync_gemini_usage(db) {
-        Ok(gemini_result) => {
-            result.imported += gemini_result.imported;
-            result.skipped += gemini_result.skipped;
-            result.files_scanned += gemini_result.files_scanned;
-            result.errors.extend(gemini_result.errors);
-        }
-        Err(e) => result.errors.push(format!("Gemini 同步失败: {e}")),
-    }
-
+    // 调用方需持有 session_sync_mutex（与桌面 sync_all_unlocked 约定一致）
+    let result = services::session_usage::sync_all_unlocked(db);
+    log::info!(
+        "✓ 全部应用会话用量同步完成: imported={}, skipped={}, files_scanned={}, errors={}",
+        result.imported,
+        result.skipped,
+        result.files_scanned,
+        result.errors.len()
+    );
     Ok(result)
 }
 
 pub fn get_usage_data_sources_summary(db: &Database) -> Result<Vec<DataSourceSummary>, AppError> {
     services::session_usage::get_data_source_breakdown(db)
+}
+
+/// Pi 当前原生状态（providers/defaults 快照），供 Web runtime 复用
+pub fn get_pi_session_discovery() -> session_manager::providers::pi::PiSessionDiscovery {
+    session_manager::providers::pi::session_discovery()
+}
+
+/// 确保 Grok Build 官方种子供应商存在，供 Web runtime 复用
+pub fn ensure_grokbuild_official_provider(state: &AppState) -> Result<bool, String> {
+    state
+        .db
+        .ensure_official_seed_by_id(
+            crate::database::GROKBUILD_OFFICIAL_PROVIDER_ID,
+            AppType::GrokBuild,
+        )
+        .map_err(|e| e.to_string())
 }
 
 pub const WEB_COMPAT_TAURI_COMMANDS: &[&str] = &[
@@ -571,7 +590,25 @@ pub const WEB_COMPAT_TAURI_COMMANDS: &[&str] = &[
     "get_usage_data_sources",
     "get_model_pricing",
     "update_model_pricing",
+    "update_model_pricing_batch",
     "delete_model_pricing",
+    "get_models_dev_sync_config",
+    "save_models_dev_sync_config",
+    "record_models_dev_sync_result",
+    "rebuild_codex_usage",
+    "get_pi_current_state",
+    "update_pi_provider_usage_script",
+    "get_pi_session_discovery",
+    "get_pi_prompt_file",
+    "replace_pi_prompt_file",
+    "delete_pi_prompt_file",
+    "list_pi_prompt_templates",
+    "upsert_pi_prompt_template",
+    "delete_pi_prompt_template",
+    "ensure_grokbuild_official_provider",
+    "get_opencode_models",
+    "get_xai_oauth_quota",
+    "get_xai_oauth_models",
     "check_provider_limits",
     "stream_check_provider",
     "stream_check_all_providers",

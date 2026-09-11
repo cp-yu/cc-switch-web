@@ -25,7 +25,6 @@ use super::{
 #[cfg(feature = "desktop")]
 use crate::commands::{CodexOAuthState, CopilotAuthState, XaiOAuthState};
 #[cfg(feature = "desktop")]
-use crate::proxy::providers::codex_oauth_auth::CodexOAuthManager;
 #[cfg(feature = "desktop")]
 use crate::proxy::providers::copilot_auth::CopilotAuthManager;
 #[cfg(feature = "desktop")]
@@ -1208,6 +1207,7 @@ impl RequestForwarder {
             && super::providers::is_codex_official_provider(provider);
 
         if codex_official_auth_passthrough {
+            #[cfg(feature = "desktop")]
             let (expected_chatgpt_account_id, managed_session_matches) = match provider
                 .meta
                 .as_ref()
@@ -1241,6 +1241,11 @@ impl RequestForwarder {
                 }
                 None => (None, None),
             };
+            #[cfg(not(feature = "desktop"))]
+            let (expected_chatgpt_account_id, managed_session_matches): (
+                Option<String>,
+                Option<bool>,
+            ) = (None, None);
             validate_codex_official_authorization(
                 headers,
                 provider,

@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "cc-switch"
-version = "3.17.1"
+version = "3.20.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -541,6 +541,7 @@ dependencies = [
  "indexmap",
  "json-five",
  "json5",
+ "libc",
  "log",
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
@@ -556,6 +557,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "sys-locale",
  "tempfile",
  "thiserror 2.0.17",
  "tokio",
@@ -3090,6 +3092,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.111",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
