@@ -26,6 +26,7 @@ mod misc;
 mod model_fetch;
 mod omo;
 mod openclaw;
+mod pi;
 mod plugin;
 #[cfg(feature = "desktop")]
 mod profile;
@@ -51,6 +52,8 @@ mod usage;
 mod webdav_sync;
 #[cfg(feature = "desktop")]
 mod workspace;
+#[cfg(feature = "desktop")]
+mod xai_oauth;
 
 #[cfg(feature = "desktop")]
 pub use auth::*;
@@ -78,6 +81,7 @@ pub use misc::*;
 pub use model_fetch::*;
 pub use omo::*;
 pub use openclaw::*;
+pub(crate) use pi::*;
 pub use plugin::*;
 #[cfg(feature = "desktop")]
 pub use profile::*;
@@ -103,3 +107,5 @@ pub use usage::*;
 pub use webdav_sync::*;
 #[cfg(feature = "desktop")]
 pub use workspace::*;
+#[cfg(feature = "desktop")]
+pub use xai_oauth::*;

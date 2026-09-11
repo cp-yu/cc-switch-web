@@ -15,6 +15,18 @@ import {
   handleFatalConfigLoadError,
   type ConfigLoadErrorPayload,
 } from "@platform/bootstrap";
+import { FrontendErrorBoundary } from "./components/FrontendErrorBoundary";
+import {
+  installGlobalErrorHandlers,
+  reportFrontendError,
+} from "./lib/frontendLogger";
+import {
+  MODELS_DEV_SYNC_CONFIG_QUERY_KEY,
+  syncModelsDevPricingOnStartup,
+} from "./lib/modelsDevAutoSync";
+import { initializeWindowActivity } from "@/lib/windowActivity";
+
+installGlobalErrorHandlers();
 
 try {
   const ua = navigator.userAgent || "";
@@ -49,10 +61,12 @@ async function bootstrap() {
       // 数据库版本过新：渲染应用内「升级应用」恢复界面，不进入正常 App
       ReactDOM.createRoot(document.getElementById("root")!).render(
         <React.StrictMode>
-          <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
-            <DatabaseUpgrade payload={initError} />
-            <Toaster />
-          </ThemeProvider>
+          <FrontendErrorBoundary>
+            <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
+              <DatabaseUpgrade payload={initError} />
+              <Toaster />
+            </ThemeProvider>
+          </FrontendErrorBoundary>
         </React.StrictMode>,
       );
       return;
@@ -62,23 +76,47 @@ async function bootstrap() {
       return;
     }
   } catch (e) {
-    console.error("拉取初始化错误失败", e);
+    // 忽略拉取错误，继续渲染
+    reportFrontendError("get_init_error", e);
   }
+
+  initializeWindowActivity();
 
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
-          <AuthProvider>
+      <FrontendErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
+            <AuthProvider>
             <UpdateProvider>
               <App />
               <Toaster />
             </UpdateProvider>
-          </AuthProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
+            </AuthProvider>
+          </ThemeProvider>
+        </QueryClientProvider>
+      </FrontendErrorBoundary>
     </React.StrictMode>,
   );
+
+  void syncModelsDevPricingOnStartup()
+    .then((result) => {
+      if (!result.skipped) {
+        return Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["usage"] }),
+          queryClient.invalidateQueries({
+            queryKey: MODELS_DEV_SYNC_CONFIG_QUERY_KEY,
+          }),
+        ]);
+      }
+    })
+    .catch((error) => {
+      // 离线或 models.dev 暂时不可用不应阻塞应用启动。
+      reportFrontendError("models_dev_startup_sync", error);
+      void queryClient.invalidateQueries({
+        queryKey: MODELS_DEV_SYNC_CONFIG_QUERY_KEY,
+      });
+    });
 }
 
 void bootstrap().catch((e) => {

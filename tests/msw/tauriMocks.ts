@@ -1,4 +1,8 @@
-import "cross-fetch/polyfill";
+import crossFetch, {
+  Headers as CrossFetchHeaders,
+  Request as CrossFetchRequest,
+  Response as CrossFetchResponse,
+} from "cross-fetch";
 import { vi } from "vitest";
 import { server } from "./server";
 
@@ -8,6 +12,11 @@ Object.defineProperty(globalThis, "__TAURI__", {
   value: {},
   configurable: true,
 });
+
+globalThis.fetch = crossFetch as typeof fetch;
+globalThis.Headers = CrossFetchHeaders as typeof Headers;
+globalThis.Request = CrossFetchRequest as typeof Request;
+globalThis.Response = CrossFetchResponse as typeof Response;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (command: string, payload: Record<string, unknown> = {}) => {
